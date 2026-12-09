@@ -3,8 +3,8 @@ import { NextResponse } from "next/server";
 import { getAuthUser } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { calculateWbStats } from "@/lib/wb/calculateStats";
-import { getSubscriptionAccess } from "@/lib/subscription";
-export const runtime = "nodejs";
+import { getSubscriptionAccess } from "@/lib/subscription";export const runtime = "nodejs";
+
 export const dynamic = "force-dynamic";
 
 type WbRow = {
@@ -43,7 +43,40 @@ function getMonth(row: WbRow, fallbackDate: string): string {
     ? date.slice(0, 7)
     : fallbackDate.slice(0, 7);
 }
+function isMonthAllowed(
+  month: string,
+  subscription: {
+    fullAccess: boolean;
+    monthStart: string | null;
+    monthEnd: string | null;
+  }
+): boolean {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    return false;
+  }
 
+  if (subscription.fullAccess) {
+    return true;
+  }
+
+  if (!subscription.monthStart || !subscription.monthEnd) {
+    return false;
+  }
+
+  const monthStart = `${month}-01`;
+  const lastDay = new Date(
+    Date.UTC(
+      Number(month.slice(0, 4)),
+      Number(month.slice(5, 7)),
+      0
+    )
+  ).toISOString().slice(0, 10);
+
+  return (
+    monthStart >= subscription.monthStart &&
+    lastDay <= subscription.monthEnd
+  );
+}
 export async function GET() {
   try {
     const user = await getAuthUser();
@@ -54,20 +87,21 @@ export async function GET() {
         { status: 401 }
       );
     }
+
     const subscription = await getSubscriptionAccess(user.id);
 
     if (!subscription.allowed) {
       return NextResponse.json(
         {
           success: false,
-          error: "Пробный период завершён или подписка неактивна",
+          error: "Доступ к аналитике недоступен",
           code: "SUBSCRIPTION_REQUIRED",
           reason: subscription.reason,
-          endsAt: subscription.endsAt,
         },
         { status: 403 }
       );
     }
+
     const { data: reports, error } = await supabaseAdmin
       .from("wb_finance_reports")
       .select(
@@ -89,9 +123,10 @@ export async function GET() {
       );
     }
 
-    const rowsByMonth = new Map<string, WbRow[]>();
-    const reportIdsByMonth = new Map<string, Set<number>>();
-    let reportsWithoutDetails = 0;
+ const rowsByMonth = new Map<string, WbRow[]>();
+const reportIdsByMonth = new Map<string, Set<number>>();
+const accessibleReportIds = new Set<number>();
+let reportsWithoutDetails = 0;
 
     for (const report of reports ?? []) {
       const reportData = report.report_data;
@@ -118,6 +153,12 @@ export async function GET() {
         const row = rawRow as WbRow;
         const month = getMonth(row, report.date_from);
 
+if (!isMonthAllowed(month, subscription)) {
+  continue;
+}
+
+accessibleReportIds.add(Number(report.report_id));
+
         if (!rowsByMonth.has(month)) {
           rowsByMonth.set(month, []);
           reportIdsByMonth.set(month, new Set<number>());
@@ -143,7 +184,7 @@ export async function GET() {
 
     return NextResponse.json({
       success: true,
-      reportsFound: reports?.length ?? 0,
+      reportsFound: accessibleReportIds.size,
       reportsWithoutDetails,
       months,
     });
@@ -153,10 +194,7 @@ export async function GET() {
     return NextResponse.json(
       {
         success: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : "Внутренняя ошибка загрузки статистики WB",
+        error: "Внутренняя ошибка загрузки статистики WB",
       },
       { status: 500 }
     );

@@ -17,6 +17,12 @@ const WAIT_SECONDS = 60;
 type WbRow = {
   rrdId?: number;
   rrd_id?: number;
+  rr_dt?: string;
+  rrDate?: string;
+  sale_dt?: string;
+  saleDt?: string;
+  order_dt?: string;
+  orderDt?: string;
   [key: string]: unknown;
 };
 
@@ -32,7 +38,52 @@ function getRrdId(row: WbRow): number | null {
   const id = Number(row.rrdId ?? row.rrd_id);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
+function getMonth(row: WbRow): string | null {
+  const candidates = [
+    row.rr_dt,
+    row.rrDate,
+    row.sale_dt,
+    row.saleDt,
+    row.order_dt,
+    row.orderDt,
+  ];
 
+  for (const value of candidates) {
+    if (typeof value !== "string" || !value) continue;
+
+    const match = value.match(/^(\d{4})-(\d{2})-\d{2}/);
+    if (match) return `${match[1]}-${match[2]}`;
+  }
+
+  return null;
+}
+
+function isMonthAllowed(
+  month: string | null,
+  subscription: {
+    fullAccess: boolean;
+    monthStart: string | null;
+    monthEnd: string | null;
+  }
+): boolean {
+  if (subscription.fullAccess) return true;
+
+  if (!month || !subscription.monthStart || !subscription.monthEnd) {
+    return false;
+  }
+
+  const monthStart = `${month}-01`;
+  const [year, monthNumber] = month.split("-").map(Number);
+
+  const lastDay = new Date(
+    Date.UTC(year, monthNumber, 0)
+  ).toISOString().slice(0, 10);
+
+  return (
+    monthStart >= subscription.monthStart &&
+    lastDay <= subscription.monthEnd
+  );
+}
 function getRetrySeconds(response: Response): number {
   const raw =
     response.headers.get("X-Ratelimit-Retry") ??
@@ -103,7 +154,7 @@ async function getContext() {
     };
   }
 
-  return { user, token };
+ return { user, token, subscription };
 }
 
 async function getJob(userId: number) {
@@ -177,7 +228,7 @@ export async function POST(request: NextRequest) {
       return context.response;
     }
 
-    const { user, token } = context;
+    const { user, token, subscription } = context;
     const body = await request.json().catch(() => ({}));
     const action = String(body.action ?? "");
 
@@ -198,11 +249,23 @@ export async function POST(request: NextRequest) {
 
       const today = new Date().toISOString().slice(0, 10);
 
-      const { data: job, error } = await saveJob(user.id, {
-        status: "running",
-        phase: "reports",
-        date_from: START_DATE,
-        date_to: today,
+const importStart = subscription.fullAccess
+  ? START_DATE
+  : subscription.monthStart;
+
+const importEnd = subscription.fullAccess
+  ? today
+  : subscription.monthEnd;
+
+if (!importStart || !importEnd || importStart > importEnd) {
+  return jsonError("Не удалось определить разрешённый период импорта.", 403);
+}
+
+const { data: job, error } = await saveJob(user.id, {
+  status: "running",
+  phase: "reports",
+  date_from: importStart,
+  date_to: importEnd,
         total_reports: 0,
         processed_reports: 0,
         total_rows: 0,
@@ -328,30 +391,30 @@ export async function POST(request: NextRequest) {
         payload = await response.json();
       } catch {
         const message = "Не удалось разобрать JSON списка отчётов WB.";
-      
+
         await saveJob(user.id, {
           status: "error",
           next_run_at: null,
           retry_after_seconds: null,
           error_message: message,
         });
-      
+
         return jsonError(message, 502);
       }
-      
+
       if (!Array.isArray(payload)) {
         const message = "WB вернул неожиданный формат списка отчётов.";
-      
+
         await saveJob(user.id, {
           status: "error",
           next_run_at: null,
           retry_after_seconds: null,
           error_message: message,
         });
-      
+
         return jsonError(message, 502);
       }
-      
+
       const reports = payload as WbReport[];
 
       let saved = 0;
@@ -462,15 +525,29 @@ export async function POST(request: NextRequest) {
     }
 
     if (job.phase === "details") {
-      const { data: report, error: reportError } = await supabaseAdmin
+
+      let reportQuery = supabaseAdmin
         .from("wb_finance_reports")
         .select("id, report_id, report_type, report_data, last_rrd_id, date_from")
         .eq("user_id", user.id)
-        .eq("status", "pending")
+        .eq("status", "pending");
+
+      if (!subscription.fullAccess) {
+        if (!subscription.monthStart || !subscription.monthEnd) {
+          return jsonError("Не удалось определить разрешённый период импорта.", 403);
+        }
+
+        reportQuery = reportQuery
+          .gte("date_to", subscription.monthStart)
+          .lte("date_from", subscription.monthEnd);
+      }
+
+      const { data: report, error: reportError } = await reportQuery
         .order("report_type", { ascending: true })
         .order("date_from", { ascending: true })
         .limit(1)
         .maybeSingle();
+
 
       if (reportError) {
         return jsonError("Не удалось найти ожидающий отчёт.", 500);
@@ -561,9 +638,14 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      if (response.status === 204) {
+            if (response.status === 204) {
+        const accessibleRows = previousRows.filter((row) => {
+          const month = getMonth(row);
+          return isMonthAllowed(month, subscription);
+        });
+
         const stats = calculateWbStats(
-          previousRows as Parameters<typeof calculateWbStats>[0]
+          accessibleRows as Parameters<typeof calculateWbStats>[0]
         );
 
         const { error: saveError } = await supabaseAdmin
@@ -630,7 +712,7 @@ export async function POST(request: NextRequest) {
 
         const message =
         `Ошибка детализации отчёта ${report.report_id}: HTTP ${response.status}. ${details}`;
-      
+
       await saveJob(user.id, {
         status: "error",
         current_report_id: report.report_id,
@@ -655,7 +737,7 @@ export async function POST(request: NextRequest) {
 
       if (!Array.isArray(payload)) {
         const message = "WB вернул неожиданный формат детализации.";
-      
+
         await saveJob(user.id, {
           status: "error",
           current_report_id: report.report_id,
@@ -663,7 +745,7 @@ export async function POST(request: NextRequest) {
           retry_after_seconds: null,
           error_message: message,
         });
-      
+
         return jsonError(message, 502);
       }
 
@@ -672,7 +754,7 @@ export async function POST(request: NextRequest) {
       if (newRows.length === 0) {
         const message =
           "WB вернул пустой ответ 200 вместо 204. Импорт остановлен для проверки.";
-      
+
         await saveJob(user.id, {
           status: "error",
           current_report_id: report.report_id,
@@ -680,7 +762,7 @@ export async function POST(request: NextRequest) {
           retry_after_seconds: null,
           error_message: message,
         });
-      
+
         return jsonError(message, 502);
       }
 
@@ -689,7 +771,7 @@ export async function POST(request: NextRequest) {
       if (lastRrdId === null || lastRrdId <= cursor) {
         const message =
           "Не удалось определить следующий rrdId по последней строке WB.";
-      
+
         await saveJob(user.id, {
           status: "error",
           current_report_id: report.report_id,
@@ -697,7 +779,7 @@ export async function POST(request: NextRequest) {
           retry_after_seconds: null,
           error_message: message,
         });
-      
+
         return jsonError(message, 502);
       }
 

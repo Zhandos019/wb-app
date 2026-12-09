@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { getAuthUser } from "@/lib/auth";
 import { getSubscriptionAccess } from "@/lib/subscription";
+import { getUserWbToken } from "@/lib/wbConnection";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -28,14 +29,8 @@ export async function GET(request: Request) {
       { status: 403 }
     );
   }
-  const apiToken = process.env.WB_API_TOKEN;
 
-  if (!apiToken) {
-    return NextResponse.json(
-      { success: false, error: "WB_API_TOKEN не настроен" },
-      { status: 500 }
-    );
-  }
+
 
   const { searchParams } = new URL(request.url);
 
@@ -57,7 +52,57 @@ export async function GET(request: Request) {
       { status: 400 }
     );
   }
+  const isValidDate = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
 
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return (
+      !Number.isNaN(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+    );
+  };
+
+  if (!isValidDate(dateFrom) || !isValidDate(dateTo)) {
+    return NextResponse.json(
+      { success: false, error: "Указана несуществующая календарная дата" },
+      { status: 400 }
+    );
+  }
+
+  if (!subscription.fullAccess) {
+    const start = subscription.monthStart;
+    const end = subscription.monthEnd;
+
+    if (!start || !end || dateFrom < start || dateTo > end) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Запрошенный период недоступен по текущему тарифу",
+          code: "MONTH_ACCESS_DENIED",
+          monthStart: start,
+          monthEnd: end,
+        },
+        { status: 403 }
+      );
+    }
+  }
+  let apiToken: string | null;
+
+try {
+  apiToken = await getUserWbToken(user.id);
+} catch {
+  return NextResponse.json(
+    { success: false, error: "Не удалось получить подключение Wildberries" },
+    { status: 500 }
+  );
+}
+
+if (!apiToken) {
+  return NextResponse.json(
+    { success: false, error: "Сначала подключите токен Wildberries в настройках" },
+    { status: 400 }
+  );
+}
   try {
     const response = await fetch(
       "https://finance-api.wildberries.ru/api/finance/v1/sales-reports/list",
@@ -125,11 +170,43 @@ export async function GET(request: Request) {
       );
     }
 
+
+    const reports = subscription.fullAccess
+      ? data
+      : data.filter((item) => {
+          if (!item || typeof item !== "object") {
+            return false;
+          }
+
+          const report = item as {
+            dateFrom?: unknown;
+            dateTo?: unknown;
+          };
+
+          if (
+            typeof report.dateFrom !== "string" ||
+            typeof report.dateTo !== "string"
+          ) {
+            return false;
+          }
+
+          const start = subscription.monthStart;
+          const end = subscription.monthEnd;
+
+          return (
+            !!start &&
+            !!end &&
+            report.dateFrom >= start &&
+            report.dateTo <= end
+          );
+        });
+
     return NextResponse.json({
       success: true,
-      count: data.length,
-      reports: data,
+      count: reports.length,
+      reports,
     });
+
   } catch (error) {
     console.error("WB reports list request failed:", error);
 

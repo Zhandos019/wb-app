@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get("code");
+  const next = requestUrl.searchParams.get("next");
 
   if (!code) {
     return NextResponse.redirect(
@@ -15,39 +16,42 @@ export async function GET(request: Request) {
 
   const supabase = await createSupabaseServerClient();
 
-  // Обмениваем код подтверждения на сессию Supabase
   const { error: exchangeError } =
     await supabase.auth.exchangeCodeForSession(code);
 
   if (exchangeError) {
-    console.error(
-      "Email confirmation failed:",
-      exchangeError.message
-    );
+    console.error("Auth callback exchange failed:", exchangeError.message);
 
     return NextResponse.redirect(
       new URL("/login?error=confirmation_failed", requestUrl.origin)
     );
   }
 
-  // Получаем пользователя непосредственно из Supabase Auth
   const {
     data: { user },
     error: userError,
   } = await supabase.auth.getUser();
 
-  if (
-    userError ||
-    !user ||
-    !user.email ||
-    !user.email_confirmed_at
-  ) {
+  if (userError || !user || !user.email) {
     return NextResponse.redirect(
       new URL("/login?error=confirmation_failed", requestUrl.origin)
     );
   }
 
-  // Связываем подтверждённый аккаунт с записью приложения
+  // Восстановление пароля: сессия уже создана, направляем на форму смены пароля.
+  if (next === "/reset-password") {
+    return NextResponse.redirect(
+      new URL("/reset-password", requestUrl.origin)
+    );
+  }
+
+  // Подтверждение регистрации: сохраняем прежнюю логику привязки аккаунта.
+  if (!user.email_confirmed_at) {
+    return NextResponse.redirect(
+      new URL("/login?error=confirmation_failed", requestUrl.origin)
+    );
+  }
+
   const { error: linkError } = await supabaseAdmin.rpc(
     "link_confirmed_auth_user",
     {
@@ -57,10 +61,7 @@ export async function GET(request: Request) {
   );
 
   if (linkError) {
-    console.error(
-      "Account linking failed:",
-      linkError.message
-    );
+    console.error("Account linking failed:", linkError.message);
 
     return NextResponse.redirect(
       new URL("/login?error=account_link_failed", requestUrl.origin)

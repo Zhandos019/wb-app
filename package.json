@@ -16,7 +16,7 @@
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^1.16.0",
     "mssql": "^12.5.5",
-    "next": "^16.4.2",
+    "next": "^16.5.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "recharts": "^3.8.1"

@@ -8,6 +8,7 @@ type LoginPageProps = {
   searchParams: Promise<{
     registered?: string;
     confirmed?: string;
+    password_updated?: string;
     error?: string;
   }>;
 };
@@ -15,16 +16,17 @@ type LoginPageProps = {
 export default async function LoginPage({
   searchParams,
 }: LoginPageProps) {
+  const params = await searchParams;
+
   const user = await getAuthUser();
 
-  if (user) {
+  if (user && params.password_updated !== "1") {
     redirect("/dashboard");
   }
 
-  const params = await searchParams;
-
   const registered = params.registered === "1";
   const confirmed = params.confirmed === "1";
+  const passwordUpdated = params.password_updated === "1";
 
   const errorMessage =
     params.error === "confirmation_failed"
@@ -47,6 +49,12 @@ export default async function LoginPage({
       {confirmed && (
         <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           Email успешно подтверждён. Теперь можете войти в аккаунт.
+        </div>
+      )}
+
+      {passwordUpdated && (
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          Пароль успешно изменён. Теперь войдите с новым паролем.
         </div>
       )}
 

@@ -11,6 +11,12 @@ const PAGE_LIMIT = 100000;
 
 type WbRow = {
   rrdId?: number;
+  rrDate?: string;
+  rr_dt?: string;
+  saleDt?: string;
+  sale_dt?: string;
+  orderDt?: string;
+  order_dt?: string;
   [key: string]: unknown;
 };
 
@@ -51,6 +57,57 @@ function mergeUniqueRows(
   }
 
   return [...uniqueRows.values()];
+}
+function getMonth(row: WbRow, fallbackDate: string): string {
+  const rawDate =
+    row.rrDate ??
+    row.rr_dt ??
+    row.saleDt ??
+    row.sale_dt ??
+    row.orderDt ??
+    row.order_dt ??
+    fallbackDate;
+
+  const date = String(rawDate).slice(0, 10);
+
+  return /^\d{4}-\d{2}-\d{2}$/.test(date)
+    ? date.slice(0, 7)
+    : fallbackDate.slice(0, 7);
+}
+
+function isMonthAllowed(
+  month: string,
+  subscription: {
+    fullAccess: boolean;
+    monthStart: string | null;
+    monthEnd: string | null;
+  }
+): boolean {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    return false;
+  }
+
+  if (subscription.fullAccess) {
+    return true;
+  }
+
+  if (!subscription.monthStart || !subscription.monthEnd) {
+    return false;
+  }
+
+  const monthStart = `${month}-01`;
+  const lastDay = new Date(
+    Date.UTC(
+      Number(month.slice(0, 4)),
+      Number(month.slice(5, 7)),
+      0
+    )
+  ).toISOString().slice(0, 10);
+
+  return (
+    monthStart >= subscription.monthStart &&
+    lastDay <= subscription.monthEnd
+  );
 }
 export async function POST(request: NextRequest) {
   try {
@@ -95,8 +152,8 @@ export async function POST(request: NextRequest) {
     let query = supabaseAdmin
       .from("wb_finance_reports")
       .select(
-        "id, report_id, report_type, report_data, last_rrd_id, status"
-      )
+  "id, report_id, report_type, date_from, report_data, last_rrd_id, status"
+)
       .eq("user_id", user.id)
       .eq("status", "pending");
 
@@ -186,15 +243,21 @@ if (!token) {
       );
     }
 
-    if (wbResponse.status === 204) {
-      const stats = calculateWbStats(
-        previousRows as Parameters<typeof calculateWbStats>[0]
-      );
+   if (wbResponse.status === 204) {
+  const accessibleRows = previousRows.filter((row) => {
+    const month = getMonth(row, report.date_from);
+
+    return isMonthAllowed(month, subscription);
+  });
+
+  const stats = calculateWbStats(
+    accessibleRows as Parameters<typeof calculateWbStats>[0]
+  );
 
       const { error: saveError } = await supabaseAdmin
         .from("wb_finance_reports")
         .update({
-          report_data: { ...previousData, details: previousRows, stats },
+          report_data: { ...previousData, details: accessibleRows, stats },
           status: "completed",
           updated_at: new Date().toISOString(),
         })
@@ -213,7 +276,7 @@ if (!token) {
         reportId: report.report_id,
         reportType: report.report_type,
         rowsReceived: 0,
-        totalRows: previousRows.length,
+       totalRows: accessibleRows.length,
         status: "completed",
         stats,
       });

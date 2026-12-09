@@ -74,7 +74,25 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-
+    if (!subscription.fullAccess) {
+      if (
+        !subscription.monthStart ||
+        !subscription.monthEnd ||
+        dateFrom < subscription.monthStart ||
+        dateTo > subscription.monthEnd
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Запрошенный период недоступен на текущем тарифе.",
+            code: "MONTH_ACCESS_DENIED",
+            allowedFrom: subscription.monthStart,
+            allowedTo: subscription.monthEnd,
+          },
+          { status: 403 }
+        );
+      }
+    }
     let token: string | null;
 
 try {

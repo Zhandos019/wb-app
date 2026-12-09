@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getAuthUser } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { encryptWbToken } from "@/lib/wbTokenCrypto";
-
+import { getSubscriptionAccess } from "@/lib/subscription";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -48,7 +48,14 @@ export async function POST(request: Request) {
       { status: 401 }
     );
   }
+  const subscription = await getSubscriptionAccess(user.id);
 
+  if (!subscription.allowed) {
+    return NextResponse.json(
+      { error: "Доступ ограничен. Обратитесь к администратору для активации подписки." },
+      { status: 403 }
+    );
+  }
   let body: { token?: unknown };
 
   try {

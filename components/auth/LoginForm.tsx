@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -82,12 +83,21 @@ export function LoginForm() {
         />
       </label>
 
+      <div className="flex justify-end">
+        <Link
+          href="/forgot-password"
+          className="text-sm font-medium text-violet-600 hover:text-violet-700"
+        >
+          Забыли пароль?
+        </Link>
+      </div>
+
       <button
         type="submit"
         disabled={loading}
-        className="flex h-11 w-full items-center justify-center rounded-xl bg-violet-600 text-sm font-medium text-white transition hover:bg-violet-700 disabled:opacity-60"
+       className="flex h-11 w-full items-center justify-center rounded-xl bg-violet-600 text-sm font-medium text-white transition hover:bg-violet-700 disabled:opacity-60"
       >
-        {loading ? "Вход…" : "Войти"}
+        {loading ? "Входим..." : "Войти"}
       </button>
 
       <p className="text-center text-sm text-slate-500">
