@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { MonthlySalesChart } from "@/components/dashboard/MonthlySalesChart";
+import { useGlobalLoading } from "@/components/dashboard/LoadingProvider";
 type WbMonthlyStats = {
   totalSales: number;
   orders: number;
@@ -45,6 +46,7 @@ type WbImportJob = {
   error_message: string | null;
 };
 export default function DashboardPage() {
+  const { showLoading, hideLoading } = useGlobalLoading();
   const currentMonth = getCurrentMonth();
   const currentYear = Number(currentMonth.slice(0, 4));
   const [wbMonths, setWbMonths] = useState<Record<string, WbMonthlyStats>>({});
@@ -148,7 +150,7 @@ const importLoopRef = useRef(false);
     setWbMonths(result.months ?? {});
   }
 
-  async function runWbImport(startNew: boolean) {
+  async function runWbImport(startNew: boolean, showOverlay = true) {
     if (importLoopRef.current) return;
   
     try {
@@ -175,6 +177,9 @@ const importLoopRef = useRef(false);
     setError(null);
     setNotice(null);
     setImportWait(0);
+if (showOverlay) {
+  showLoading("Загружаем историю Wildberries...");
+}
 
     try {
       let response: Response;
@@ -267,6 +272,9 @@ const importLoopRef = useRef(false);
       importLoopRef.current = false;
       setRefreshing(false);
       setImportWait(0);
+if (showOverlay) {
+  hideLoading();
+}
 
       try {
         const response = await fetch("/api/wb/import", {
@@ -309,7 +317,7 @@ const importLoopRef = useRef(false);
           result.job?.status === "running" &&
           !result.job?.error_message
         ) {
-          void runWbImport(false);
+          void runWbImport(false, false);
         }
       } catch {
         // Состояние можно проверить повторно кнопкой импорта.

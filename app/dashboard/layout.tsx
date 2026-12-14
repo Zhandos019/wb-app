@@ -1,7 +1,7 @@
-
 import { redirect } from "next/navigation";
 import { getAuthUser } from "@/lib/auth";
 import { getSubscriptionAccess } from "@/lib/subscription";
+import { LoadingProvider } from "@/components/dashboard/LoadingProvider";
 
 export default async function DashboardLayout({
   children,
@@ -20,5 +20,5 @@ export default async function DashboardLayout({
     redirect("/subscription");
   }
 
-  return children;
+  return <LoadingProvider>{children}</LoadingProvider>;
 }

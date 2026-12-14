@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useGlobalLoading } from "@/components/dashboard/LoadingProvider";
 
 type ConnectionStatus = {
   connected: boolean;
@@ -11,6 +12,7 @@ type ConnectionStatus = {
 };
 
 export default function WbConnectionPage() {
+  const { showLoading, hideLoading } = useGlobalLoading();
   const [token, setToken] = useState("");
   const [connection, setConnection] =
     useState<ConnectionStatus | null>(null);
@@ -58,6 +60,7 @@ export default function WbConnectionPage() {
     }
 
     setSaving(true);
+    showLoading("Сохраняем подключение Wildberries...");
 
     try {
       const response = await fetch("/api/wb/connection", {
@@ -81,8 +84,9 @@ export default function WbConnectionPage() {
       setError(
         err instanceof Error ? err.message : "Произошла ошибка"
       );
-    } finally {
+       } finally {
       setSaving(false);
+      hideLoading();
     }
   }
 

@@ -3,16 +3,18 @@
 import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useGlobalLoading } from "@/components/dashboard/LoadingProvider";
 
 export function LogoutButton() {
   const router = useRouter();
+  const { showLoading, hideLoading } = useGlobalLoading();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   async function onLogout() {
     setLoading(true);
     setError("");
-
+    showLoading("Выполняется выход из аккаунта...");
     try {
       const response = await fetch("/api/auth/logout", {
         method: "POST",
@@ -28,6 +30,7 @@ export function LogoutButton() {
       setError("Ошибка выхода. Попробуйте ещё раз.");
     } finally {
       setLoading(false);
+      hideLoading();
     }
   }
 
