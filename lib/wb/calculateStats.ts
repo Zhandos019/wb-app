@@ -121,7 +121,7 @@ export function calculateWbStats(
   const chart = [...articles.entries()]
     .filter(([name, amount]) => name !== "Без артикула" && amount !== 0)
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 15)
+    
     .map(([name, sales]) => ({ name, sales }));
 
   return {
@@ -133,3 +133,4 @@ export function calculateWbStats(
     storage: -storage,
   };
 }
+
