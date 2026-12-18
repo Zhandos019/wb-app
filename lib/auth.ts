@@ -10,8 +10,8 @@ const TOKEN_MAX_AGE = 60 * 60 * 24 * 7;
 export type AuthUser = {
   id: number;
   email: string;
+  role: "admin" | "user";
 };
-
 export function getJwtSecret(): string | null {
   const secret = process.env.JWT_SECRET;
 
@@ -56,7 +56,7 @@ export async function getAuthUser(): Promise<AuthUser | null> {
       const { data: dbUser, error: dbError } =
         await supabaseAdmin
           .from("users")
-          .select("id, email")
+          .select("id, email, role")
           .eq("auth_user_id", user.id)
           .maybeSingle();
 
@@ -75,9 +75,10 @@ export async function getAuthUser(): Promise<AuthUser | null> {
       }
 
       return {
-        id: Number(dbUser.id),
-        email: dbUser.email,
-      };
+  id: Number(dbUser.id),
+  email: dbUser.email,
+  role: dbUser.role === "admin" ? "admin" : "user",
+};
     }
   } catch (error) {
     console.error("Supabase session check failed:", error);
@@ -115,8 +116,31 @@ export async function getAuthUser(): Promise<AuthUser | null> {
       return null;
     }
 
-    return { id, email };
+    const { data: dbUser, error: dbError } = await supabaseAdmin
+  .from("users")
+  .select("id, email, role")
+  .eq("id", id)
+  .maybeSingle();
+
+if (dbError || !dbUser) {
+  return null;
+}
+
+return {
+  id: Number(dbUser.id),
+  email: dbUser.email,
+  role: dbUser.role === "admin" ? "admin" : "user",
+};
   } catch {
     return null;
   }
+}
+export async function getAdminUser(): Promise<AuthUser | null> {
+  const user = await getAuthUser();
+
+  if (!user || user.role !== "admin") {
+    return null;
+  }
+
+  return user;
 }

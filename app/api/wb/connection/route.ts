@@ -4,6 +4,7 @@ import { getAuthUser } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { encryptWbToken } from "@/lib/wbTokenCrypto";
 import { getSubscriptionAccess } from "@/lib/subscription";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -48,14 +49,19 @@ export async function POST(request: Request) {
       { status: 401 }
     );
   }
+
   const subscription = await getSubscriptionAccess(user.id);
 
   if (!subscription.allowed) {
     return NextResponse.json(
-      { error: "Доступ ограничен. Обратитесь к администратору для активации подписки." },
+      {
+        error:
+          "Доступ ограничен. Обратитесь к администратору для активации подписки.",
+      },
       { status: 403 }
     );
   }
+
   let body: { token?: unknown };
 
   try {
@@ -73,39 +79,38 @@ export async function POST(request: Request) {
     body.token.trim().length > 5000
   ) {
     return NextResponse.json(
-      { error: "Вставьте корректный токен Wildberries" },
+      { error: "Введите корректный токен Wildberries" },
       { status: 400 }
     );
   }
 
   const token = body.token.trim();
 
-  let wbResponse: Response;
+  // Проверяем доступность токена.
+  let pingResponse: Response;
 
   try {
-    wbResponse = await fetch(
+    pingResponse = await fetch(
       "https://common-api.wildberries.ru/ping",
       {
         method: "GET",
-        headers: {
-          Authorization: token,
-        },
+        headers: { Authorization: token },
         cache: "no-store",
         signal: AbortSignal.timeout(10000),
       }
     );
   } catch {
     return NextResponse.json(
-      {
-        error:
-          "Не удалось связаться с Wildberries. Попробуйте позже.",
-      },
+      { error: "Не удалось связаться с Wildberries. Попробуйте позже." },
       { status: 502 }
     );
   }
 
-  if (!wbResponse.ok) {
-    if (wbResponse.status === 401 || wbResponse.status === 403) {
+  if (!pingResponse.ok) {
+    if (
+      pingResponse.status === 401 ||
+      pingResponse.status === 403
+    ) {
       return NextResponse.json(
         {
           error:
@@ -116,14 +121,76 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(
+      { error: "Wildberries не подтвердил токен. Попробуйте позже." },
+      { status: 502 }
+    );
+  }
+
+  // Получаем постоянный идентификатор магазина.
+  let sellerInfoResponse: Response;
+
+  try {
+    sellerInfoResponse = await fetch(
+      "https://common-api.wildberries.ru/api/v1/seller-info",
+      {
+        method: "GET",
+        headers: { Authorization: token },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+  } catch {
+    return NextResponse.json(
       {
         error:
-          "Wildberries не подтвердил токен. Попробуйте позже.",
+          "Не удалось получить информацию о магазине Wildberries. Попробуйте позже.",
       },
       { status: 502 }
     );
   }
 
+  if (!sellerInfoResponse.ok) {
+    console.error(
+      "WB seller-info failed:",
+      sellerInfoResponse.status
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          "Не удалось определить владельца магазина. Проверьте права токена.",
+      },
+      { status: 400 }
+    );
+  }
+
+  let sellerInfo: { sid?: unknown };
+
+  try {
+    sellerInfo = await sellerInfoResponse.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Wildberries вернул некорректные данные магазина." },
+      { status: 502 }
+    );
+  }
+
+  if (
+    typeof sellerInfo.sid !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      sellerInfo.sid
+    )
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Не удалось определить уникальный идентификатор магазина.",
+      },
+      { status: 502 }
+    );
+  }
+
+  // Шифруем токен перед сохранением.
   let encrypted: ReturnType<typeof encryptWbToken>;
 
   try {
@@ -140,29 +207,63 @@ export async function POST(request: Request) {
     );
   }
 
-  const now = new Date().toISOString();
-
-  const { error } = await supabaseAdmin
-    .from("wb_connections")
-    .upsert(
-      {
-        user_id: user.id,
-        token_encrypted: encrypted.encrypted,
-        token_iv: encrypted.iv,
-        token_auth_tag: encrypted.authTag,
-        token_last4: token.slice(-4),
-        status: "connected",
-        last_checked_at: now,
-        updated_at: now,
-      },
-      { onConflict: "user_id" }
-    );
+  // Атомарно закрепляем магазин и сохраняем токен.
+  const { data: result, error } = await supabaseAdmin.rpc(
+    "connect_wb_seller",
+    {
+      p_user_id: user.id,
+      p_sid: sellerInfo.sid,
+      p_token_encrypted: encrypted.encrypted,
+      p_token_iv: encrypted.iv,
+      p_token_auth_tag: encrypted.authTag,
+      p_token_last4: token.slice(-4),
+    }
+  );
 
   if (error) {
-    console.error("WB connection save failed:", error.message);
+    console.error("WB seller connection failed:", error.message);
 
     return NextResponse.json(
-      { error: "Не удалось сохранить подключение" },
+      { error: "Не удалось сохранить подключение Wildberries." },
+      { status: 500 }
+    );
+  }
+
+  if (result === "seller_taken") {
+    return NextResponse.json(
+      {
+        error:
+          "Этот магазин Wildberries уже привязан к другой учётной записи WB Analytics.",
+      },
+      { status: 409 }
+    );
+  }
+
+  if (result === "seller_reserved") {
+    return NextResponse.json(
+      {
+        error:
+          "Этот магазин зарезервирован и не может быть подключён к другой учётной записи. Обратитесь в поддержку.",
+      },
+      { status: 409 }
+    );
+  }
+
+  if (result === "user_has_other_seller") {
+    return NextResponse.json(
+      {
+        error:
+          "К вашей учётной записи WB Analytics уже привязан другой магазин Wildberries.",
+      },
+      { status: 409 }
+    );
+  }
+
+  if (result !== "success") {
+    console.error("Unexpected WB seller connection result:", result);
+
+    return NextResponse.json(
+      { error: "Не удалось подтвердить принадлежность магазина." },
       { status: 500 }
     );
   }
@@ -171,7 +272,7 @@ export async function POST(request: Request) {
     success: true,
     connected: true,
     tokenLast4: token.slice(-4),
-    lastCheckedAt: now,
-    message: "Токен проверен и сохранён",
+    lastCheckedAt: new Date().toISOString(),
+    message: "Токен проверен и сохранён.",
   });
 }

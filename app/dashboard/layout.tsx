@@ -1,6 +1,6 @@
+
 import { redirect } from "next/navigation";
 import { getAuthUser } from "@/lib/auth";
-import { getSubscriptionAccess } from "@/lib/subscription";
 import { LoadingProvider } from "@/components/dashboard/LoadingProvider";
 
 export default async function DashboardLayout({
@@ -14,10 +14,8 @@ export default async function DashboardLayout({
     redirect("/login");
   }
 
-  const subscription = await getSubscriptionAccess(user.id);
-
-  if (!subscription.allowed) {
-    redirect("/subscription");
+  if (user.role === "admin") {
+    redirect("/admin");
   }
 
   return <LoadingProvider>{children}</LoadingProvider>;

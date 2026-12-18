@@ -21,8 +21,8 @@ export default async function LoginPage({
   const user = await getAuthUser();
 
   if (user && params.password_updated !== "1") {
-    redirect("/dashboard");
-  }
+  redirect(user.role === "admin" ? "/admin" : "/dashboard");
+}
 
   const registered = params.registered === "1";
   const confirmed = params.confirmed === "1";

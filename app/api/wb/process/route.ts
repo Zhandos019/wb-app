@@ -75,40 +75,6 @@ function getMonth(row: WbRow, fallbackDate: string): string {
     : fallbackDate.slice(0, 7);
 }
 
-function isMonthAllowed(
-  month: string,
-  subscription: {
-    fullAccess: boolean;
-    monthStart: string | null;
-    monthEnd: string | null;
-  }
-): boolean {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
-    return false;
-  }
-
-  if (subscription.fullAccess) {
-    return true;
-  }
-
-  if (!subscription.monthStart || !subscription.monthEnd) {
-    return false;
-  }
-
-  const monthStart = `${month}-01`;
-  const lastDay = new Date(
-    Date.UTC(
-      Number(month.slice(0, 4)),
-      Number(month.slice(5, 7)),
-      0
-    )
-  ).toISOString().slice(0, 10);
-
-  return (
-    monthStart >= subscription.monthStart &&
-    lastDay <= subscription.monthEnd
-  );
-}
 export async function POST(request: NextRequest) {
   try {
     const user = await getAuthUser();
@@ -244,43 +210,41 @@ if (!token) {
     }
 
    if (wbResponse.status === 204) {
-  const accessibleRows = previousRows.filter((row) => {
-    const month = getMonth(row, report.date_from);
-
-    return isMonthAllowed(month, subscription);
-  });
-
   const stats = calculateWbStats(
-    accessibleRows as Parameters<typeof calculateWbStats>[0]
+    previousRows as Parameters<typeof calculateWbStats>[0]
   );
 
-      const { error: saveError } = await supabaseAdmin
-        .from("wb_finance_reports")
-        .update({
-          report_data: { ...previousData, details: accessibleRows, stats },
-          status: "completed",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", report.id)
-        .eq("user_id", user.id);
+  const { error: saveError } = await supabaseAdmin
+    .from("wb_finance_reports")
+    .update({
+      report_data: { ...previousData, details: previousRows, stats },
+      status: "completed",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", report.id)
+    .eq("user_id", user.id);
 
-      if (saveError) {
-        return NextResponse.json(
-          { error: "Не удалось сохранить результат", details: saveError.message },
-          { status: 500 }
-        );
-      }
+  if (saveError) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Не удалось сохранить завершённый отчёт",
+      },
+      { status: 500 }
+    );
+  }
 
-      return NextResponse.json({
-        success: true,
-        reportId: report.report_id,
-        reportType: report.report_type,
-        rowsReceived: 0,
-       totalRows: accessibleRows.length,
-        status: "completed",
-        stats,
-      });
-    }
+  return NextResponse.json({
+    success: true,
+    reportId: report.report_id,
+    reportType: report.report_type,
+    rowsReceived: 0,
+    totalRows: previousRows.length,
+    status: "completed",
+    stats,
+  });
+}
+
 
     if (!wbResponse.ok) {
       const details = await wbResponse.text();

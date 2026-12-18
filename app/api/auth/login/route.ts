@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     const { data: dbUser, error: dbError } =
       await supabaseAdmin
         .from("users")
-        .select("id")
+        .select("id, role")
         .eq("auth_user_id", data.user.id)
         .maybeSingle();
 
@@ -90,7 +90,10 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+  success: true,
+  role: dbUser.role,
+});
   } catch (error) {
     console.error("Login failed:", error);
 

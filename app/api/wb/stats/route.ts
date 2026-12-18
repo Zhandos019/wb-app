@@ -1,9 +1,9 @@
-
+﻿
 import { NextResponse } from "next/server";
 import { getAuthUser } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { calculateWbStats } from "@/lib/wb/calculateStats";
-import { getSubscriptionAccess } from "@/lib/subscription";export const runtime = "nodejs";
+export const runtime = "nodejs";
 
 export const dynamic = "force-dynamic";
 
@@ -43,62 +43,16 @@ function getMonth(row: WbRow, fallbackDate: string): string {
     ? date.slice(0, 7)
     : fallbackDate.slice(0, 7);
 }
-function isMonthAllowed(
-  month: string,
-  subscription: {
-    fullAccess: boolean;
-    monthStart: string | null;
-    monthEnd: string | null;
-  }
-): boolean {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
-    return false;
-  }
 
-  if (subscription.fullAccess) {
-    return true;
-  }
 
-  if (!subscription.monthStart || !subscription.monthEnd) {
-    return false;
-  }
-
-  const monthStart = `${month}-01`;
-  const lastDay = new Date(
-    Date.UTC(
-      Number(month.slice(0, 4)),
-      Number(month.slice(5, 7)),
-      0
-    )
-  ).toISOString().slice(0, 10);
-
-  return (
-    monthStart >= subscription.monthStart &&
-    lastDay <= subscription.monthEnd
-  );
-}
 export async function GET() {
   try {
     const user = await getAuthUser();
 
     if (!user) {
       return NextResponse.json(
-        { success: false, error: "Необходима авторизация" },
+        { success: false, error: "РќРµРѕР±С…РѕРґРёРјР° Р°РІС‚РѕСЂРёР·Р°С†РёСЏ" },
         { status: 401 }
-      );
-    }
-
-    const subscription = await getSubscriptionAccess(user.id);
-
-    if (!subscription.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Доступ к аналитике недоступен",
-          code: "SUBSCRIPTION_REQUIRED",
-          reason: subscription.reason,
-        },
-        { status: 403 }
       );
     }
 
@@ -117,7 +71,7 @@ export async function GET() {
       return NextResponse.json(
         {
           success: false,
-          error: "Не удалось загрузить статистику Wildberries",
+          error: "РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РіСЂСѓР·РёС‚СЊ СЃС‚Р°С‚РёСЃС‚РёРєСѓ Wildberries",
         },
         { status: 500 }
       );
@@ -152,10 +106,6 @@ let reportsWithoutDetails = 0;
 
         const row = rawRow as WbRow;
         const month = getMonth(row, report.date_from);
-
-if (!isMonthAllowed(month, subscription)) {
-  continue;
-}
 
 accessibleReportIds.add(Number(report.report_id));
 
@@ -194,7 +144,7 @@ accessibleReportIds.add(Number(report.report_id));
     return NextResponse.json(
       {
         success: false,
-        error: "Внутренняя ошибка загрузки статистики WB",
+        error: "Р’РЅСѓС‚СЂРµРЅРЅСЏСЏ РѕС€РёР±РєР° Р·Р°РіСЂСѓР·РєРё СЃС‚Р°С‚РёСЃС‚РёРєРё WB",
       },
       { status: 500 }
     );

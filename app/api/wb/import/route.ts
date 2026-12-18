@@ -58,32 +58,6 @@ function getMonth(row: WbRow): string | null {
   return null;
 }
 
-function isMonthAllowed(
-  month: string | null,
-  subscription: {
-    fullAccess: boolean;
-    monthStart: string | null;
-    monthEnd: string | null;
-  }
-): boolean {
-  if (subscription.fullAccess) return true;
-
-  if (!month || !subscription.monthStart || !subscription.monthEnd) {
-    return false;
-  }
-
-  const monthStart = `${month}-01`;
-  const [year, monthNumber] = month.split("-").map(Number);
-
-  const lastDay = new Date(
-    Date.UTC(year, monthNumber, 0)
-  ).toISOString().slice(0, 10);
-
-  return (
-    monthStart >= subscription.monthStart &&
-    lastDay <= subscription.monthEnd
-  );
-}
 function getRetrySeconds(response: Response): number {
   const raw =
     response.headers.get("X-Ratelimit-Retry") ??
@@ -639,15 +613,9 @@ const { data: job, error } = await saveJob(user.id, {
       }
 
             if (response.status === 204) {
-        const accessibleRows = previousRows.filter((row) => {
-          const month = getMonth(row);
-          return isMonthAllowed(month, subscription);
-        });
-
-        const stats = calculateWbStats(
-          accessibleRows as Parameters<typeof calculateWbStats>[0]
-        );
-
+       const stats = calculateWbStats(
+  previousRows as Parameters<typeof calculateWbStats>[0]
+);
         const { error: saveError } = await supabaseAdmin
           .from("wb_finance_reports")
           .update({

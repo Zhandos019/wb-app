@@ -25,17 +25,17 @@ export function LoginForm() {
       });
 
       const data = (await response.json()) as {
-        success?: boolean;
-        error?: string;
-      };
-
+  success?: boolean;
+  error?: string;
+  role?: "admin" | "user";
+};
       if (!response.ok || !data.success) {
         setError(data.error || "Не удалось войти");
         return;
       }
 
-      router.push("/dashboard");
-      router.refresh();
+      router.push(data.role === "admin" ? "/admin" : "/dashboard");
+router.refresh();
     } catch {
       setError("Нет соединения с сервером");
     } finally {
