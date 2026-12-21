@@ -164,7 +164,12 @@ export async function POST(request: Request) {
     );
   }
 
-  let sellerInfo: { sid?: unknown };
+let sellerInfo: {
+  sid?: unknown;
+  name?: unknown;
+  tradeMark?: unknown;
+  country?: unknown;
+};
 
   try {
     sellerInfo = await sellerInfoResponse.json();
@@ -267,7 +272,24 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
+const { error: profileUpdateError } = await supabaseAdmin
+  .from("wb_connections")
+  .update({
+    store_name:
+      typeof sellerInfo.name === "string" ? sellerInfo.name : null,
+    trade_mark:
+      typeof sellerInfo.tradeMark === "string"
+        ? sellerInfo.tradeMark
+        : null,
+    country:
+      typeof sellerInfo.country === "string" ? sellerInfo.country : null,
+    supplier_id: null,
+  })
+  .eq("user_id", user.id);
 
+if (profileUpdateError) {
+  console.error("WB profile data update failed:", profileUpdateError.message);
+}
   return NextResponse.json({
     success: true,
     connected: true,

@@ -10,6 +10,7 @@ import {
   ShoppingCart,
   TrendingUp,
   Plug,
+  UserRound,
 } from "lucide-react";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 
@@ -25,6 +26,7 @@ const navItems = [
   { label: "Товары", icon: Package, href: "/dashboard/products" },
   { label: "Настройки", icon: Settings, href: "/dashboard/settings" },
   { label: "Подключение WB", icon: Plug, href: "/dashboard/connection" },
+{ label: "Профиль", icon: UserRound, href: "/dashboard/profile" },
 ];
 
 export function Sidebar({ onNavigate }: SidebarProps) {
