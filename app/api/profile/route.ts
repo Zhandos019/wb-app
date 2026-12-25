@@ -1,4 +1,3 @@
-
 import { NextResponse } from "next/server";
 import { getAuthUser } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -11,14 +10,14 @@ export async function GET() {
 
   if (!user) {
     return NextResponse.json(
-      { error: "���������� ����� � �������" },
+      { error: "Необходимо войти в аккаунт" },
       { status: 401 }
     );
   }
 
   if (user.role === "admin") {
     return NextResponse.json(
-      { error: "������� �������� ������ ������� �������������" },
+      { error: "Профиль доступен только обычным пользователям" },
       { status: 403 }
     );
   }
@@ -36,63 +35,52 @@ export async function GET() {
 
     supabaseAdmin
       .from("wb_connections")
-      .select(
-        "status, store_name, trade_mark, country, supplier_id, last_checked_at"
-      )
+      .select("status, store_name, trade_mark, country, supplier_id, last_checked_at")
       .eq("user_id", user.id)
       .maybeSingle(),
 
     supabaseAdmin
       .from("subscriptions")
-      .select(
-        "status, current_period_start, current_period_end, free_month_start, free_month_end, full_access"
-      )
+      .select("status, current_period_start, current_period_end, free_month_start, free_month_end, full_access")
       .eq("user_id", user.id)
       .maybeSingle(),
   ]);
 
   if (userError || !userData) {
     console.error("Profile user lookup failed:", userError?.message);
-
     return NextResponse.json(
-      { error: "�� ������� ��������� �������" },
+      { error: "Не удалось загрузить профиль пользователя" },
       { status: 500 }
     );
   }
 
   if (wbError || subscriptionError) {
-    console.error(
-      "Profile data lookup failed:",
-      wbError?.message,
-      subscriptionError?.message
-    );
+    console.error("Profile data lookup failed:", {
+      wbError: wbError?.message,
+      subscriptionError: subscriptionError?.message,
+    });
 
     return NextResponse.json(
-      { error: "�� ������� ��������� ������ �������" },
+      { error: "Не удалось загрузить данные профиля" },
       { status: 500 }
     );
   }
 
-  let tariff = "��� ��������� ������";
+  let tariff = "Нет активного тарифа";
   let periodStart: string | null = null;
   let periodEnd: string | null = null;
 
   if (subscription) {
-    if (
-      subscription.status === "active" &&
-      subscription.full_access === true
-    ) {
-      tariff = "������� ��������";
-
+    if (subscription.status === "active" && subscription.full_access === true) {
+      tariff = "Платная подписка";
       periodStart = subscription.current_period_start;
       periodEnd = subscription.current_period_end;
     } else if (subscription.status === "trialing") {
-      tariff = "���������� ������";
-
+      tariff = "Бесплатный доступ";
       periodStart = subscription.free_month_start;
       periodEnd = subscription.free_month_end;
     } else if (subscription.status === "expired") {
-      tariff = "�������� ���������";
+      tariff = "Подписка завершена";
       periodStart = subscription.current_period_start;
       periodEnd = subscription.current_period_end;
     }
@@ -104,7 +92,6 @@ export async function GET() {
       email: userData.email,
       createdAt: userData.created_at,
     },
-
     wildberries: {
       connected: wbData?.status === "connected",
       status: wbData?.status ?? "disconnected",
@@ -114,7 +101,6 @@ export async function GET() {
       supplierId: wbData?.supplier_id ?? null,
       lastCheckedAt: wbData?.last_checked_at ?? null,
     },
-
     subscription: {
       status: subscription?.status ?? "missing",
       tariff,
