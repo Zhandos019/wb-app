@@ -173,6 +173,7 @@ let sellerInfo: {
 
   try {
     sellerInfo = await sellerInfoResponse.json();
+console.log("WB seller-info response:", sellerInfo);
   } catch {
     return NextResponse.json(
       { error: "Wildberries вернул некорректные данные магазина." },
