@@ -173,7 +173,6 @@ let sellerInfo: {
 
   try {
     sellerInfo = await sellerInfoResponse.json();
-console.log("WB seller-info response:", sellerInfo);
   } catch {
     return NextResponse.json(
       { error: "Wildberries вернул некорректные данные магазина." },
@@ -284,7 +283,7 @@ const { error: profileUpdateError } = await supabaseAdmin
         : null,
     country:
       typeof sellerInfo.country === "string" ? sellerInfo.country : null,
-    supplier_id: null,
+    seller_sid: sellerInfo.sid,
   })
   .eq("user_id", user.id);
 

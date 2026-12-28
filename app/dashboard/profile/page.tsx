@@ -15,6 +15,7 @@ type ProfileData = {
     tradeMark: string | null;
     country: string | null;
     supplierId: string | null;
+    sellerSid: string | null;
     lastCheckedAt: string | null;
   };
   subscription: {
@@ -160,8 +161,8 @@ export default function ProfilePage() {
         />
         <InfoRow label="Страна" value={wb.country?.toUpperCase() || "—"} />
         <InfoRow
-          label="Supplier ID"
-          value={wb.supplierId || "Пока не получен от Wildberries"}
+          label="SID магазина"
+          value={wb.sellerSid || "Пока не получен от Wildberries"}
         />
         <InfoRow
           label="Последняя проверка"

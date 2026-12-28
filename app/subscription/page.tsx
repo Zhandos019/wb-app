@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getAuthUser } from "@/lib/auth";
 import { getSubscriptionAccess } from "@/lib/subscription";
 import { LogoutButton } from "@/components/auth/LogoutButton";
+import { LoadingProvider } from "@/components/dashboard/LoadingProvider";
 export const dynamic = "force-dynamic";
 
 export default async function SubscriptionPage() {
@@ -29,7 +30,8 @@ export default async function SubscriptionPage() {
   const verificationError = subscription.reason === "lookup_error";
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
+    <LoadingProvider>
+      <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
       <section className="w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
         <h1 className="text-2xl font-semibold text-gray-900">
           Подписка на WB Analytics
@@ -69,6 +71,7 @@ export default async function SubscriptionPage() {
 
 <LogoutButton />
       </section>
-    </main>
+       </main>
+    </LoadingProvider>
   );
 }

@@ -35,7 +35,7 @@ export async function GET() {
 
     supabaseAdmin
       .from("wb_connections")
-      .select("status, store_name, trade_mark, country, supplier_id, last_checked_at")
+      .select("status, store_name, trade_mark, country, supplier_id, seller_sid, last_checked_at")
       .eq("user_id", user.id)
       .maybeSingle(),
 
@@ -99,6 +99,7 @@ export async function GET() {
       tradeMark: wbData?.trade_mark ?? null,
       country: wbData?.country ?? null,
       supplierId: wbData?.supplier_id ?? null,
+      sellerSid: wbData?.seller_sid ?? null,
       lastCheckedAt: wbData?.last_checked_at ?? null,
     },
     subscription: {
