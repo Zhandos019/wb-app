@@ -519,10 +519,22 @@ async function resumeWbImport() {
 
        
       {error && (
-        <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+  <div
+    role="alert"
+    className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+  >
+    <p>{error}</p>
+
+    {error.includes("Токен Wildberries истёк или недействителен") && (
+      <a
+        href="/dashboard/profile"
+        className="mt-3 inline-flex font-medium text-blue-700 underline hover:text-blue-900"
+      >
+        Переподключить Wildberries
+      </a>
+    )}
+  </div>
+)}
 {notice && (
   <div
     role="status"

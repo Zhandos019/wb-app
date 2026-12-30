@@ -430,25 +430,30 @@ const { data: job, error } = await saveJob(user.id, {
       }
 
       if (!response.ok) {
-        const details = (await response.text()).slice(0, 1000);
+  const details = (await response.text()).slice(0, 1000);
+  const tokenExpired = response.status === 401;
 
-        await saveJob(user.id, {
-            status: "error",
-            next_run_at: null,
-            retry_after_seconds: null,
-            error_message: `Ошибка списка WB: HTTP ${response.status}. ${details}`,
-          });
+  const message = tokenExpired
+    ? "Токен Wildberries истёк или недействителен. Подключите новый токен, чтобы продолжить загрузку истории."
+    : `Ошибка списка WB: HTTP ${response.status}. ${details}`;
 
-        return NextResponse.json(
-          {
-            success: false,
-            error: "Wildberries не вернул список отчётов.",
-            status: response.status,
-            details,
-          },
-          { status: 502 }
-        );
-      }
+  await saveJob(user.id, {
+    status: "error",
+    next_run_at: null,
+    retry_after_seconds: null,
+    error_message: message,
+  });
+
+  return NextResponse.json(
+    {
+      success: false,
+      code: tokenExpired ? "WB_TOKEN_EXPIRED" : "WB_IMPORT_ERROR",
+      error: message,
+      status: response.status,
+    },
+    { status: 502 }
+  );
+}
       let payload: unknown;
 
       try {
@@ -803,30 +808,33 @@ const { data: completedReports, error: countError } =
       }
 
       if (!response.ok) {
-        const details = (await response.text()).slice(0, 1000);
+  const details = (await response.text()).slice(0, 1000);
 
-        const message =
-        `Ошибка детализации отчёта ${report.report_id}: HTTP ${response.status}. ${details}`;
+  const tokenExpired = response.status === 401;
 
-      await saveJob(user.id, {
-        status: "error",
-        current_report_id: report.report_id,
-        next_run_at: null,
-        retry_after_seconds: null,
-        error_message: message,
-      });
+  const message = tokenExpired
+    ? "Токен Wildberries истёк или недействителен. Подключите новый токен, чтобы продолжить загрузку истории."
+    : `Ошибка детализации отчёта ${report.report_id}: HTTP ${response.status}. ${details}`;
 
-        return NextResponse.json(
-          {
-            success: false,
-            error: "Не удалось получить детализацию отчёта WB.",
-            status: response.status,
-            details,
-            reportId: report.report_id,
-          },
-          { status: 502 }
-        );
-      }
+  await saveJob(user.id, {
+    status: "error",
+    current_report_id: report.report_id,
+    next_run_at: null,
+    retry_after_seconds: null,
+    error_message: message,
+  });
+
+  return NextResponse.json(
+    {
+      success: false,
+      code: tokenExpired ? "WB_TOKEN_EXPIRED" : "WB_IMPORT_ERROR",
+      error: message,
+      status: response.status,
+      reportId: report.report_id,
+    },
+    { status: 502 }
+  );
+}
 
       const payload: unknown = await response.json();
 
