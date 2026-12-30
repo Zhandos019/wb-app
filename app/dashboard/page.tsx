@@ -37,6 +37,7 @@ function monthLabel(month: string, withYear = false) {
 type WbImportJob = {
   status: string;
   phase: string;
+  history_initialized: boolean;
   total_reports: number;
   processed_reports: number;
   total_rows: number;
@@ -150,7 +151,10 @@ const importLoopRef = useRef(false);
     setWbMonths(result.months ?? {});
   }
 
-  async function runWbImport(startNew: boolean, showOverlay = true) {
+  async function runWbImport(
+  action: "start" | "update" | null,
+  showOverlay = false
+) {
     if (importLoopRef.current) return;
   
     try {
@@ -185,11 +189,11 @@ if (showOverlay) {
       let response: Response;
       let result: any;
 
-      if (startNew) {
+      if (action !== null) {
         response = await fetch("/api/wb/import", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "start" }),
+          body: JSON.stringify({ action }),
         });
 
         result = await response.json();
@@ -215,6 +219,14 @@ if (showOverlay) {
       }
 
       if (result.job) setImportJob(result.job);
+
+      if (result.finished) {
+        await refreshWbStats();
+        setNotice(
+          result.message || "История Wildberries уже загружена."
+        );
+        return;
+      }
 
       while (importLoopRef.current) {
         response = await fetch("/api/wb/import", {
@@ -292,12 +304,16 @@ if (showOverlay) {
   }
 
   async function handleWbImport() {
-    await runWbImport(true);
-  }
+  await runWbImport("start", false);
+}
 
-  async function resumeWbImport() {
-    await runWbImport(false);
-  }
+async function handleWbHistoryUpdate() {
+  await runWbImport("update", false);
+}
+
+async function resumeWbImport() {
+  await runWbImport(null, false);
+}
 
   useEffect(() => {
     let cancelled = false;
@@ -317,7 +333,7 @@ if (showOverlay) {
           result.job?.status === "running" &&
           !result.job?.error_message
         ) {
-          void runWbImport(false, false);
+          void runWbImport(null, false);
         }
       } catch {
         // Состояние можно проверить повторно кнопкой импорта.
@@ -378,25 +394,38 @@ if (showOverlay) {
   
 
 <div className="flex flex-wrap items-center gap-3">
+  {!importJob?.history_initialized && (
     <button
       type="button"
       onClick={() => void handleWbImport()}
-      disabled={refreshing}
+      disabled={refreshing || importJob?.status === "running"}
       className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60"
     >
       {refreshing
         ? "Импорт выполняется..."
         : importJob?.status === "running"
-          ? "Продолжить импорт истории"
+          ? "Импорт выполняется..."
           : "Загрузить всю историю"}
     </button>
+  )}
 
-    {importJob?.status === "completed" && (
-      <span className="text-sm text-emerald-700">
-        История загружена
-      </span>
-    )}
-  </div>
+  {importJob?.history_initialized && (
+    <button
+      type="button"
+      onClick={() => void handleWbHistoryUpdate()}
+      disabled={refreshing || importJob?.status === "running"}
+      className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      {refreshing ? "Обновление выполняется..." : "Дополнить историю"}
+    </button>
+  )}
+
+  {importJob?.status === "completed" && (
+    <span className="text-sm text-emerald-700">
+      История загружена
+    </span>
+  )}
+</div>
 
 
 </header>
@@ -433,13 +462,17 @@ if (showOverlay) {
 
       <p className="mt-2 text-sm text-slate-600">
         Этап:{" "}
-        {importJob.phase === "list"
-          ? "Получение списка отчётов"
-          : importJob.phase === "details"
-            ? "Загрузка операций отчётов"
-            : importJob.phase === "completed"
-              ? "Импорт завершён"
-              : importJob.phase}
+        {importJob.phase === "list" || importJob.phase === "reports"
+? "Получение списка отчётов"
+  : importJob.phase === "details"
+    ? "Загрузка операций отчётов"
+    : importJob.phase === "update_reports"
+      ? "Поиск новых и обновлённых отчётов"
+      : importJob.phase === "update_details"
+        ? "Обновление операций отчётов"
+        : importJob.phase === "completed"
+          ? "Импорт завершён"
+          : importJob.phase}
       </p>
 
       <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">

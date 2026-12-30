@@ -220,7 +220,15 @@ export async function POST(request: NextRequest) {
           message: "Импорт уже выполняется.",
         });
       }
-
+       if (current?.history_initialized === true) {
+        return NextResponse.json({
+          success: true,
+          finished: true,
+          alreadyCompleted: true,
+          job: current,
+          message: "Первоначальная история Wildberries уже загружена. Используйте дополнение истории.",
+        });
+      }
       const today = new Date().toISOString().slice(0, 10);
 
 const importStart = subscription.fullAccess
@@ -260,6 +268,84 @@ const { data: job, error } = await saveJob(user.id, {
 
       return NextResponse.json({ success: true, job });
     }
+    if (action === "update") {
+      const { data: current, error: readError } = await getJob(user.id);
+
+      if (readError) {
+        return jsonError("Не удалось проверить текущий импорт.", 500);
+      }
+
+      if (current?.status === "running") {
+        return NextResponse.json({
+          success: true,
+          job: current,
+          message: "Импорт уже выполняется.",
+        });
+      }
+
+      if (current?.history_initialized !== true) {
+        return jsonError(
+          "Сначала необходимо загрузить первоначальную историю Wildberries.",
+          400
+        );
+      }
+
+      const today = new Date().toISOString().slice(0, 10);
+
+      const refreshDate = new Date();
+      refreshDate.setUTCDate(refreshDate.getUTCDate() - 14);
+
+      const rollingStart = refreshDate.toISOString().slice(0, 10);
+
+      const updateStart = subscription.fullAccess
+        ? rollingStart
+        : subscription.monthStart && subscription.monthStart > rollingStart
+          ? subscription.monthStart
+          : rollingStart;
+
+      const updateEnd = subscription.fullAccess
+        ? today
+        : subscription.monthEnd && subscription.monthEnd < today
+          ? subscription.monthEnd
+          : today;
+
+      if (!updateStart || !updateEnd || updateStart > updateEnd) {
+        return jsonError(
+          "Не удалось определить разрешённый период обновления.",
+          403
+        );
+      }
+
+      const { data: job, error } = await saveJob(user.id, {
+        status: "running",
+        phase: "update_reports",
+        date_from: updateStart,
+        date_to: updateEnd,
+        total_reports: 0,
+        processed_reports: 0,
+        total_rows: 0,
+        processed_rows: 0,
+        current_report_id: null,
+        next_run_at: new Date().toISOString(),
+        retry_after_seconds: null,
+        error_message: null,
+        started_at: new Date().toISOString(),
+        completed_at: null,
+        list_offset: 0,
+        history_initialized: true,
+      });
+
+      if (error) {
+        console.error("WB history update start failed:", error.message);
+        return jsonError("Не удалось запустить дополнение истории.", 500);
+      }
+
+      return NextResponse.json({
+        success: true,
+        job,
+        message: "Дополнение истории Wildberries запущено.",
+      });
+    }
 
     if (action !== "step") {
       return jsonError("Неизвестное действие импорта.", 400);
@@ -297,7 +383,11 @@ const { data: job, error } = await saveJob(user.id, {
 
     const now = new Date().toISOString();
 
-    if (job.phase === "reports") {
+    const isUpdate =
+      job.phase === "update_reports" ||
+      job.phase === "update_details";
+
+    if (job.phase === "reports" || job.phase === "update_reports") {
       const offset = Number(job.list_offset ?? 0);
 
       const response = await fetch(
@@ -418,24 +508,28 @@ const { data: job, error } = await saveJob(user.id, {
         }
 
         if (existing) {
-          const { error } = await supabaseAdmin
-            .from("wb_finance_reports")
-            .update({
-              report_type: report.reportType,
-              date_from: report.dateFrom,
-              date_to: report.dateTo,
-              updated_at: now,
-            })
-            .eq("user_id", user.id)
-            .eq("report_id", reportId);
+  if (isUpdate) {
+    continue;
+  }
 
-          if (error) {
-            return jsonError(
-              `Не удалось обновить отчёт ${reportId}: ${error.message}`,
-              500
-            );
-          }
-        } else {
+  const { error } = await supabaseAdmin
+    .from("wb_finance_reports")
+    .update({
+      report_type: report.reportType,
+      date_from: report.dateFrom,
+      date_to: report.dateTo,
+      updated_at: now,
+    })
+    .eq("user_id", user.id)
+    .eq("report_id", reportId);
+
+  if (error) {
+    return jsonError(
+      `Не удалось обновить отчёт ${reportId}: ${error.message}`,
+      500
+    );
+  }
+}  else {
           const { error } = await supabaseAdmin
             .from("wb_finance_reports")
             .insert({
@@ -461,15 +555,23 @@ const { data: job, error } = await saveJob(user.id, {
         }
       }
 
-      const relevantCount = reports.filter(
-        (report) => [1, 2].includes(Number(report.reportType))
-      ).length;
+      const relevantCount = isUpdate
+  ? saved
+  : reports.filter(
+      (report) => [1, 2].includes(Number(report.reportType))
+    ).length;
 
       const totalReports = Number(job.total_reports ?? 0) + relevantCount;
       const hasMore = reports.length === LIST_LIMIT;
 
       const { data: updated, error: updateError } = await saveJob(user.id, {
-        phase: hasMore ? "reports" : "details",
+        phase: hasMore
+  ? isUpdate
+    ? "update_reports"
+    : "reports"
+  : isUpdate
+    ? "update_details"
+    : "details",
         list_offset: offset + reports.length,
         total_reports: totalReports,
         next_run_at: addSeconds(WAIT_SECONDS),
@@ -498,13 +600,20 @@ const { data: job, error } = await saveJob(user.id, {
       });
     }
 
-    if (job.phase === "details") {
+    if (job.phase === "details" || job.phase === "update_details") {
 
       let reportQuery = supabaseAdmin
         .from("wb_finance_reports")
         .select("id, report_id, report_type, report_data, last_rrd_id, date_from")
         .eq("user_id", user.id)
         .eq("status", "pending");
+
+      if (isUpdate) {
+  reportQuery = reportQuery
+    .gte("date_to", job.date_from)
+    .lte("date_from", job.date_to)
+    .gte("created_at", job.started_at);
+}
 
       if (!subscription.fullAccess) {
         if (!subscription.monthStart || !subscription.monthEnd) {
@@ -528,11 +637,17 @@ const { data: job, error } = await saveJob(user.id, {
       }
 
       if (!report) {
-        const { data: completed, error: countError } = await supabaseAdmin
-          .from("wb_finance_reports")
-          .select("report_id")
-          .eq("user_id", user.id)
-          .eq("status", "completed");
+       let completedQuery = supabaseAdmin
+  .from("wb_finance_reports")
+  .select("report_id")
+  .eq("user_id", user.id)
+  .eq("status", "completed");
+
+if (isUpdate) {
+  completedQuery = completedQuery.gte("created_at", job.started_at);
+}
+
+const { data: completed, error: countError } = await completedQuery;
 
         if (countError) {
           return jsonError("Не удалось проверить завершённые отчёты.", 500);
@@ -541,14 +656,17 @@ const { data: job, error } = await saveJob(user.id, {
         const completedCount = completed?.length ?? 0;
 
         const { data: finishedJob, error: finishError } = await saveJob(user.id, {
-          status: "completed",
-          phase: "completed",
-          processed_reports: completedCount,
-          next_run_at: null,
-          retry_after_seconds: null,
-          error_message: null,
-          completed_at: now,
-        });
+  status: "completed",
+  phase: "completed",
+  processed_reports: completedCount,
+  next_run_at: null,
+  retry_after_seconds: null,
+  error_message: null,
+  completed_at: now,
+  ...(job.phase === "details" && job.date_from === START_DATE
+    ? { history_initialized: true }
+    : {}),
+});
 
         if (finishError) {
           return jsonError("Не удалось сохранить завершение импорта.", 500);
@@ -638,12 +756,21 @@ const { data: job, error } = await saveJob(user.id, {
           );
         }
 
-        const { data: completedReports, error: countError } =
-          await supabaseAdmin
-            .from("wb_finance_reports")
-            .select("report_id")
-            .eq("user_id", user.id)
-            .eq("status", "completed");
+        let completedReportsQuery = supabaseAdmin
+  .from("wb_finance_reports")
+  .select("report_id")
+  .eq("user_id", user.id)
+  .eq("status", "completed");
+
+if (isUpdate) {
+  completedReportsQuery = completedReportsQuery.gte(
+    "created_at",
+    job.started_at
+  );
+}
+
+const { data: completedReports, error: countError } =
+  await completedReportsQuery;
 
         if (countError) {
           return jsonError("Не удалось обновить прогресс импорта.", 500);
