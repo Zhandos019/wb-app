@@ -15,7 +15,16 @@ type WbMonthlyStats = {
   avgCheck: number;
   profit: number;
   storage: number;
-  chart: { name: string; sales: number }[];
+  chart: {
+    name: string;
+    sales: number;
+  }[];
+  articleStats: {
+    name: string;
+    salesCount: number;
+    returnsCount: number;
+    netCount: number;
+  }[];
   reportIds: number[];
 };
 
@@ -110,6 +119,7 @@ export default function MonthlyDashboardPage() {
       profit: stats.profit,
       storage: stats.storage,
       chart: stats.chart,
+      articleStats: stats.articleStats ?? [],
     };
   }, [wbMonths, selectedMonth]);
 
@@ -188,6 +198,58 @@ export default function MonthlyDashboardPage() {
                 За этот месяц пока нет обработанных данных о продажах.
               </p>
             )}
+                        <div className="mt-6 overflow-x-auto">
+              <h3 className="mb-3 text-base font-semibold text-slate-900">
+                Количество продаж и возвратов по артикулам
+              </h3>
+
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-left text-slate-500">
+                    <th className="px-3 py-3 font-medium">Артикул</th>
+                    <th className="px-3 py-3 text-right font-medium">
+                      Продажи
+                    </th>
+                    <th className="px-3 py-3 text-right font-medium">
+                      Возвраты
+                    </th>
+                    <th className="px-3 py-3 text-right font-medium">
+                      Итого
+                    </th>
+                  </tr>
+                </thead>
+
+<tbody>
+  {monthlyStats.articleStats.length > 0 ? (
+    monthlyStats.articleStats.map((item) => (
+      <tr
+        key={item.name}
+        className="border-b border-slate-100 last:border-0"
+      >
+        <td className="px-3 py-3 font-medium text-slate-900">
+          {item.name}
+        </td>
+        <td className="px-3 py-3 text-right text-slate-700">
+          {item.salesCount}
+        </td>
+        <td className="px-3 py-3 text-right text-slate-700">
+          {item.returnsCount}
+        </td>
+        <td className="px-3 py-3 text-right font-semibold text-slate-900">
+          {item.netCount}
+        </td>
+      </tr>
+    ))
+  ) : (
+    <tr>
+      <td colSpan={4} className="px-3 py-6 text-center text-slate-500">
+        Нет продаж и возвратов за этот месяц.
+      </td>
+    </tr>
+  )}
+</tbody>
+              </table>
+            </div>
           </section>
         </>
       )}

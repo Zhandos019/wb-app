@@ -52,7 +52,14 @@ function getValue(
 export function calculateWbStats(
   rows: WbOperation[]
 ): DashboardStats {
-  const articles = new Map<string, number>();
+  const articles = new Map<
+    string,
+    {
+      sales: number;
+      salesCount: number;
+      returnsCount: number;
+    }
+  >();
 
   let totalSales = 0;
   let orders = 0;
@@ -61,8 +68,6 @@ export function calculateWbStats(
   for (const row of rows) {
     const operation = getOperation(row);
 
-    // Полностью игнорируем возмещение издержек.
-    // rebillLogisticCost нигде не используется.
     if (operation.includes("возмещение издержек")) {
       continue;
     }
@@ -74,11 +79,7 @@ export function calculateWbStats(
       "delivery_service"
     );
     const penalty = getValue(row, "penalty");
-    const paidStorage = getValue(
-      row,
-      "paidStorage",
-      "paid_storage"
-    );
+    const paidStorage = getValue(row, "paidStorage", "paid_storage");
     const deduction = getValue(row, "deduction");
     const paidAcceptance = getValue(
       row,
@@ -86,7 +87,6 @@ export function calculateWbStats(
       "paid_acceptance"
     );
 
-    // Одна формула для каждой строки отчёта.
     const rowAmount =
       forPay -
       deliveryService -
@@ -97,32 +97,60 @@ export function calculateWbStats(
 
     totalSales += rowAmount;
 
-    // Количество продаж — только строки с операцией «Продажа».
     if (operation === "продажа") {
       orders += 1;
     }
 
-    // Хранение учитываем отдельно для карточки расходов.
     if (operation.includes("хранение")) {
       storage += Math.abs(paidStorage);
     }
 
-    // В график попадают суммы только строк с артикулом.
     const article = getArticle(row);
 
     if (article) {
-      articles.set(
-        article,
-        (articles.get(article) ?? 0) + rowAmount
-      );
+      const current = articles.get(article) ?? {
+        sales: 0,
+        salesCount: 0,
+        returnsCount: 0,
+      };
+
+      current.sales += rowAmount;
+
+      if (operation === "продажа") {
+        current.salesCount += 1;
+      }
+
+      if (operation === "возврат") {
+        current.returnsCount += 1;
+      }
+
+      articles.set(article, current);
     }
   }
 
+  // Денежный график сохраняет прежнюю фильтрацию и сортировку.
   const chart = [...articles.entries()]
-    .filter(([name, amount]) => name !== "Без артикула" && amount !== 0)
-    .sort((a, b) => b[1] - a[1])
-    
-    .map(([name, sales]) => ({ name, sales }));
+    .filter(([name, item]) => name !== "Без артикула" && item.sales !== 0)
+    .sort((a, b) => b[1].sales - a[1].sales)
+    .map(([name, item]) => ({
+      name,
+      sales: item.sales,
+    }));
+
+  // Количество продаж и возвратов рассчитывается отдельно.
+  const articleStats = [...articles.entries()]
+    .filter(
+      ([name, item]) =>
+        name !== "Без артикула" &&
+        (item.salesCount > 0 || item.returnsCount > 0)
+    )
+    .sort((a, b) => b[1].salesCount - a[1].salesCount)
+    .map(([name, item]) => ({
+      name,
+      salesCount: item.salesCount,
+      returnsCount: item.returnsCount,
+      netCount: item.salesCount - item.returnsCount,
+    }));
 
   return {
     totalSales,
@@ -130,7 +158,7 @@ export function calculateWbStats(
     avgCheck: orders > 0 ? totalSales / orders : 0,
     profit: totalSales,
     chart,
+    articleStats,
     storage: -storage,
   };
 }
-

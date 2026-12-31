@@ -24,6 +24,12 @@ type MonthlyStats = {
   profit: number;
   storage: number;
   chart: { name: string; sales: number }[];
+    articleStats: {
+    name: string;
+    salesCount: number;
+    returnsCount: number;
+    netCount: number;
+  }[];
   reportIds: number[];
 };
 
